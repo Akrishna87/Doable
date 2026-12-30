@@ -2,7 +2,8 @@
 # Runs inside the Android emulator job: adds tasks with Quick Add (dates, priorities, labels and a
 # custom repeat), completes one, adds a sub-task, makes a project with a section and looks at it as a
 # board, opens a saved filter and the productivity page, searches, and switches to the dark theme.
-# Usage: smoke-test.sh <apk> <output dir>
+# With a previous APK it first checks that this one installs over it.
+# Usage: smoke-test.sh <apk> <output dir> [previous apk]
 set -euo pipefail
 
 APK="$1"
@@ -65,7 +66,13 @@ wait_for() { # wait_for <dump name> <grep -E pattern> <seconds> <what>
 hide_keyboard() { if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent KEYCODE_BACK; sleep 1; fi; }
 
 adb wait-for-device
-adb install -r "$APK"
+if [ -f "${3:-}" ]; then
+  adb install -r "$3"
+  adb install -r "$APK" || fail "doesn't install over the last release"
+  echo "PASS: installs over the last release"
+else
+  adb install -r "$APK"
+fi
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
@@ -160,9 +167,22 @@ sleep 1
 adb shell input text "Write%sreport%sp2"
 adb shell input keyevent KEYCODE_ENTER
 sleep 1
+adb shell input text "Old%sdraft"
+adb shell input keyevent KEYCODE_ENTER
+sleep 1
 close_panel
 wait_for project-task 'text="Write report"' 10 "the task didn't go into the project"
-tap project-task "Project options"
+tap project-task "Old draft"
+wait_for draft 'content-desc="Task options"' 10 "the second task didn't open"
+tap draft "Task options"
+sleep 1
+dump draft-menu
+tap draft-menu "Delete task"
+sleep 2
+dump project-after-delete
+grep -q 'content-desc="Project options"' "$OUT/project-after-delete.xml" || fail "deleting a task left its project too"
+grep -q 'text="Old draft"' "$OUT/project-after-delete.xml" && fail "the deleted task is still in the project"
+tap project-after-delete "Project options"
 sleep 1
 dump project-menu
 tap project-menu "Add section"
