@@ -41,7 +41,7 @@ class ModelTest {
             title = "Launch", projectId = work.id, sectionId = doing.id, priority = 1, due = LocalDate.of(2026, 10, 9), time = LocalTime.of(9, 30),
             repeat = RepeatRule(Freq.WEEKLY, 2, setOf(DayOfWeek.MONDAY)), labels = listOf("deep"), duration = 45, deadline = LocalDate.of(2026, 10, 30),
             reminders = listOf(Reminder(minutesBefore = 30), Reminder(at = LocalDateTime.of(2026, 10, 8, 20, 0))),
-            comments = listOf(Comment(text = "See the brief", attachment = Attachment("a/brief.pdf", "brief.pdf", "application/pdf", 1234), createdAt = 5)),
+            comments = listOf(Comment(text = "See the brief", attachment = Attachment("attachments/brief.pdf", "brief.pdf", "application/pdf", 1234), createdAt = 5)),
             order = 7,
         )
         val data = Data(

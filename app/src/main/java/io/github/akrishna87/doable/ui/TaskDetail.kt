@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,7 +87,10 @@ import io.github.akrishna87.doable.model.Dates
 import io.github.akrishna87.doable.model.Priority
 import io.github.akrishna87.doable.model.Task
 import io.github.akrishna87.doable.model.newId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.format.DateTimeFormatter
 
 /** Everything about one task, each part editable in place. Changes save as you go. */
@@ -97,9 +101,10 @@ fun TaskDetailPage(id: String, data: Data) {
     val actions = LocalActions.current
     val ask = LocalAskNotifications.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val task = data.task(id)
     if (task == null) {
-        LaunchedEffect(Unit) { nav.pop() }
+        LaunchedEffect(Unit) { nav.close(Page.TaskPage(id)) }
         return
     }
     var title by remember(id) { mutableStateOf(TextFieldValue(task.title)) }
@@ -124,12 +129,15 @@ fun TaskDetailPage(id: String, data: Data) {
         delay(600)
         saveText()
     }
-    DisposableEffect(id) { onDispose { saveText() } }
+    DisposableEffect(id) { onDispose { saveText(); pendingFile?.let { Attachments.delete(context, it) } } }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            val a = Attachments.copy(context, uri)
-            if (a == null) actions.message("Couldn't read that file") else pendingFile = a
+            // Off the main thread: a big file, or one in the cloud, takes a while.
+            scope.launch {
+                val a = withContext(Dispatchers.IO) { Attachments.copy(context, uri) }
+                if (a == null) actions.message("Couldn't read that file") else pendingFile = a
+            }
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -185,11 +193,13 @@ fun TaskDetailPage(id: String, data: Data) {
                             text = { Text("Duplicate") },
                             onClick = {
                                 moreMenu = false
-                                val copyId = newId()
-                                val subs = Store.taskFamily(id).filter { it.id != id }
+                                val family = Store.taskFamily(id)
+                                val ids = family.associate { it.id to newId() }
                                 Store.addTasks(
-                                    listOf(task.copy(id = copyId, done = false, doneAt = 0L, createdAt = System.currentTimeMillis(), order = task.order + 1, reminders = task.reminders.map { it.copy(id = newId()) })) +
-                                        subs.filter { it.parentId == id }.map { it.copy(id = newId(), parentId = copyId, done = false, doneAt = 0L) },
+                                    family.map {
+                                        val copy = it.copy(id = ids.getValue(it.id), parentId = ids[it.parentId] ?: it.parentId, done = false, doneAt = 0L)
+                                        if (it.id == id) copy.copy(createdAt = System.currentTimeMillis(), order = it.order + 1) else copy
+                                    },
                                 )
                                 actions.message("Task duplicated")
                             },
@@ -366,7 +376,10 @@ fun TaskDetailPage(id: String, data: Data) {
             SectionHeader(if (task.comments.isEmpty()) "Comments" else "Comments · ${task.comments.size}")
             for (c in task.comments) CommentRow(c, clock.today, onDelete = {
                 Store.deleteComment(id, c.id)
-                c.attachment?.let { Attachments.delete(context, it) }
+                // A duplicated task's comments share their files, so keep one that's still in use.
+                c.attachment?.let { a ->
+                    if (Store.data.value.tasks.none { t -> t.comments.any { it.attachment?.file == a.file } }) Attachments.delete(context, a)
+                }
             })
 
             // The task's own history from the activity log.

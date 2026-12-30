@@ -124,7 +124,8 @@ data class Attachment(val file: String, val name: String, val mime: String, val 
 
     companion object {
         fun fromJson(o: JSONObject?): Attachment? {
-            if (o == null || o.optString("file").isEmpty()) return null
+            // Backups are files from outside, so only a plain name in the app's own attachments folder is trusted.
+            if (o == null || !Regex("attachments/[^/]+").matches(o.optString("file")) || o.optString("file") == "attachments/..") return null
             return Attachment(o.optString("file"), o.optString("name"), o.optString("mime"), o.optLong("size"))
         }
     }
@@ -521,11 +522,11 @@ data class Data(
 
     companion object {
         fun fromJson(o: JSONObject): Data {
-            val projects = o.optJSONArray("projects").objects().map(Project::fromJson)
+            val projects = o.optJSONArray("projects").objects().map(Project::fromJson).distinctBy { it.id }
             val projectIds = projects.map { it.id }.toSet()
-            val sections = o.optJSONArray("sections").objects().map(Section::fromJson).filter { it.projectId == INBOX_ID || it.projectId in projectIds }
+            val sections = o.optJSONArray("sections").objects().map(Section::fromJson).distinctBy { it.id }.filter { it.projectId == INBOX_ID || it.projectId in projectIds }
             val sectionIds = sections.associate { it.id to it.projectId }
-            val tasks = o.optJSONArray("tasks").objects().map(Task::fromJson).map { t ->
+            val tasks = o.optJSONArray("tasks").objects().map(Task::fromJson).distinctBy { it.id }.map { t ->
                 val project = if (t.projectId == INBOX_ID || t.projectId in projectIds) t.projectId else INBOX_ID
                 // A section has to be in the task's own project.
                 val section = t.sectionId?.takeIf { sectionIds[it] == project }
@@ -539,7 +540,7 @@ data class Data(
                 projects = projects.map { p -> if (p.parentId != null && p.parentId !in projectIds) p.copy(parentId = null) else p },
                 sections = sections,
                 labelInfo = labels,
-                filters = o.optJSONArray("filters").objects().map(Filter::fromJson),
+                filters = o.optJSONArray("filters").objects().map(Filter::fromJson).distinctBy { it.id },
                 activity = o.optJSONArray("activity").objects().mapNotNull(Activity::fromJson),
                 settings = Settings.fromJson(o.optJSONObject("settings")),
             )

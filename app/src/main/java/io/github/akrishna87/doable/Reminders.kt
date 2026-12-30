@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import io.github.akrishna87.doable.model.Data
 import io.github.akrishna87.doable.model.Dates
 import io.github.akrishna87.doable.model.Task
+import io.github.akrishna87.doable.widget.TodayWidget
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -45,17 +46,16 @@ object Reminders {
         val now = LocalDateTime.now()
         val zone = ZoneId.systemDefault()
         // One alarm per reminder, keyed "task|reminder".
-        val wanted: Map<String, Long> = if (!data.settings.reminders) {
+        val times: Map<String, LocalDateTime> = if (!data.settings.reminders) {
             emptyMap()
         } else {
-            data.tasks.flatMap { t ->
-                Dates.reminderTimes(t).mapNotNull { (rid, at) ->
-                    if (at.isAfter(now) && at.isBefore(now.plusDays(90))) "${t.id}|$rid" to at.atZone(zone).toInstant().toEpochMilli() else null
-                }
-            }.toMap()
+            data.tasks.flatMap { t -> Dates.reminderTimes(t).map { (rid, at) -> "${t.id}|$rid" to at } }.toMap()
         }
-        for (key in before - wanted.keys) alarms.cancel(alarm(context, key))
-        for ((key, at) in wanted) set(context, alarms, at, alarm(context, key))
+        val wanted = times.filterValues { it.isAfter(now) && it.isBefore(now.plusDays(90)) }
+        // Android can deliver an alarm late, so one due in the last hour may still be on its way.
+        val late = times.filterValues { !it.isAfter(now) && it.isAfter(now.minusHours(1)) }
+        for (key in before - wanted.keys - late.keys) alarms.cancel(alarm(context, key))
+        for ((key, at) in wanted) set(context, alarms, at.atZone(zone).toInstant().toEpochMilli(), alarm(context, key))
         prefs.edit().putStringSet(KEY_SCHEDULED, wanted.keys).apply()
 
         // The morning summary.
@@ -118,6 +118,9 @@ object Reminders {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
+
+    /** Takes a task's reminder off the screen, once it's completed, snoozed or deleted. */
+    fun dismiss(context: Context, taskId: String) = NotificationManagerCompat.from(context).cancel(taskId.hashCode())
 
     fun show(context: Context, task: Task, data: Data) {
         if (!allowed(context)) return
@@ -194,19 +197,21 @@ class ReminderReceiver : BroadcastReceiver() {
             Reminders.ACTION_COMPLETE -> {
                 if (id == null) return
                 Store.completeTask(id)
-                NotificationManagerCompat.from(context).cancel(id.hashCode())
             }
             Reminders.ACTION_SNOOZE -> {
                 if (id == null) return
                 val t = Store.data.value.task(id) ?: return
                 Store.saveTask(t.copy(reminders = t.reminders + io.github.akrishna87.doable.model.Reminder(at = LocalDateTime.now().plusMinutes(15).withSecond(0).withNano(0))))
-                NotificationManagerCompat.from(context).cancel(id.hashCode())
+                Reminders.dismiss(context, id)
             }
             Reminders.ACTION_SUMMARY -> {
                 Reminders.showSummary(context, Store.data.value)
                 Reminders.sync(context, Store.data.value)
             }
-            else -> Reminders.sync(context, Store.data.value)
+            else -> {
+                Reminders.sync(context, Store.data.value)
+                TodayWidget.refresh(context)
+            }
         }
     }
 }

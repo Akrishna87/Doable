@@ -25,23 +25,27 @@ object Attachments {
     fun file(context: Context, a: Attachment): File = File(context.filesDir, a.file)
 
     /** Copies what [uri] points to into the app; null if it can't be read. */
-    fun copy(context: Context, uri: Uri): Attachment? = runCatching {
-        val resolver = context.contentResolver
-        var name = "file"
-        var size = -1L
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                c.getString(0)?.let { name = it }
-                if (!c.isNull(1)) size = c.getLong(1)
+    fun copy(context: Context, uri: Uri): Attachment? {
+        var partial: File? = null
+        return runCatching {
+            val resolver = context.contentResolver
+            var name = "file"
+            var size = -1L
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getString(0)?.let { name = it }
+                    if (!c.isNull(1)) size = c.getLong(1)
+                }
             }
-        }
-        val safe = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80).ifBlank { "file" }
-        val rel = "$DIR/${newId().take(8)}-$safe"
-        val out = File(context.filesDir, rel)
-        out.parentFile?.mkdirs()
-        resolver.openInputStream(uri)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
-        Attachment(rel, name, resolver.getType(uri) ?: guessMime(name), if (size >= 0) size else out.length())
-    }.getOrNull()
+            val safe = name.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(80).ifBlank { "file" }
+            val rel = "$DIR/${newId().take(8)}-$safe"
+            val out = File(context.filesDir, rel)
+            out.parentFile?.mkdirs()
+            partial = out
+            resolver.openInputStream(uri)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
+            Attachment(rel, name, resolver.getType(uri) ?: guessMime(name), if (size >= 0) size else out.length())
+        }.onFailure { partial?.delete() }.getOrNull()
+    }
 
     /** A new empty file for the camera to write a photo into, and the uri to give it. */
     fun newPhoto(context: Context): Pair<Attachment, Uri> {

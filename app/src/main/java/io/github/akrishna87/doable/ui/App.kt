@@ -16,7 +16,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,13 +26,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -45,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -56,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -126,6 +119,11 @@ class Nav {
         if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex)
     }
 
+    /** Closes a page whose task, project or filter is gone; a no-op if it was already left, unlike [pop]. */
+    fun close(page: Page) {
+        pages.removeAll { it == page }
+    }
+
     /** Opens what Settings → Start page names: a tab, or a project, label or filter on top of Today. */
     fun open(start: String, data: Data) {
         pages.clear()
@@ -157,7 +155,7 @@ class TaskActions(private val scope: CoroutineScope, private val snackbar: Snack
         val before = Store.taskFamily(task.id)
         val next = Store.completeTask(task.id)
         val message = if (next != null) "Completed. Next: ${Dates.dayLabel(next, LocalDate.now())}" else "Completed"
-        offerUndo(message) { Store.restoreTasks(before) }
+        offerUndo(message) { Store.undoComplete(task.id, before) }
     }
 
     fun delete(task: Task) {
@@ -283,7 +281,7 @@ private fun AppContent(data: Data) {
                 }
             }
 
-            nav.quickAdd?.let { defaults -> QuickAddPanel(defaults, data) { nav.quickAdd = null } }
+            nav.quickAdd?.let { defaults -> key(defaults) { QuickAddPanel(defaults, data) { nav.quickAdd = null } } }
 
             nav.scheduling?.let { t ->
                 ScheduleDialog(t, data, onDismiss = { nav.scheduling = null }) { day ->

@@ -1,6 +1,8 @@
 package io.github.akrishna87.doable
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import io.github.akrishna87.doable.model.Activity
 import io.github.akrishna87.doable.model.ActivityKind
 import io.github.akrishna87.doable.model.Comment
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.Executors
 
@@ -32,25 +35,30 @@ object Store {
     val data: StateFlow<Data> = state
 
     private val writer = Executors.newSingleThreadExecutor()
-    private var file: File? = null
+    private var file: AtomicFile? = null
     private lateinit var app: Context
 
     @Synchronized
     fun init(context: Context) {
         if (file != null) return
         app = context.applicationContext
-        val f = File(app.filesDir, "doable.json")
+        val f = AtomicFile(File(app.filesDir, "doable.json"))
         file = f
-        val loaded = runCatching { if (f.exists()) Data.fromJson(JSONObject(f.readText())) else null }.getOrNull()
+        val text = runCatching { f.readFully().decodeToString() }
+        val loaded = text.mapCatching { Data.fromJson(JSONObject(it)) }.getOrNull()
+        // A file that can't be read is set aside rather than overwritten, so its tasks aren't lost.
+        if (loaded == null && f.baseFile.exists()) f.baseFile.renameTo(File(app.filesDir, "doable-unreadable-${System.currentTimeMillis()}.json"))
         state.value = loaded ?: Data.firstRun()
-        if (loaded == null || !f.readTextOrEmpty().contains("\"version\":2")) write(state.value)
+        if (loaded == null || !text.getOrDefault("").contains("\"version\":2")) write(state.value)
     }
 
-    private fun File.readTextOrEmpty() = runCatching { readText() }.getOrDefault("")
-
     fun update(transform: (Data) -> Data) {
-        val next = synchronized(this) { transform(state.value).also { state.value = it } }
-        write(next)
+        val next = synchronized(this) {
+            transform(state.value).also {
+                state.value = it
+                write(it)
+            }
+        }
         TodayWidget.refresh(app)
         Reminders.sync(app, next)
     }
@@ -60,13 +68,20 @@ object Store {
 
     private fun write(d: Data) {
         val f = file ?: return
-        val json = d.toJson().toString()
         writer.execute {
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(json)
-            if (!tmp.renameTo(f)) {
-                f.writeText(json)
-                tmp.delete()
+            val bytes = d.toJson().toString().toByteArray()
+            try {
+                val out = f.startWrite()
+                try {
+                    out.write(bytes)
+                    f.finishWrite(out)
+                } catch (e: IOException) {
+                    f.failWrite(out)
+                    throw e
+                }
+            } catch (e: IOException) {
+                // The phone is out of space, say: the last good file stays, and the next change tries again.
+                Log.e("Doable", "Couldn't save", e)
             }
         }
     }
@@ -118,6 +133,15 @@ object Store {
         d.copy(tasks = kept + tasks.filter { t -> d.tasks.none { it.id == t.id } })
     }
 
+    /** Undoes [completeTask]: puts the tasks back and takes the completion out of the activity log, so it earns no karma. */
+    fun undoComplete(id: String, before: List<Task>) {
+        restoreTasks(before)
+        update { d ->
+            val i = d.activity.indexOfLast { it.taskId == id && it.kind == ActivityKind.COMPLETED }
+            if (i < 0) d else d.copy(activity = d.activity.toMutableList().also { it.removeAt(i) })
+        }
+    }
+
     /** The task and everything under it, as they are now, for Undo. */
     fun taskFamily(id: String): List<Task> {
         val d = state.value
@@ -138,15 +162,15 @@ object Store {
     fun completeTask(id: String, today: LocalDate = LocalDate.now()): LocalDate? {
         var nextDate: LocalDate? = null
         update { d ->
-            val t = d.task(id) ?: return@update d
+            val t = d.task(id)?.takeIf { !it.done } ?: return@update d
             val now = System.currentTimeMillis()
             val due = t.due
-            val rule = t.repeat
+            val rule = if (due != null) t.repeat?.pinnedTo(due) else null
             val next = if (rule != null && due != null) rule.next(due, today, today) else null
             if (next != null) {
                 nextDate = next
                 // Fixed-time reminders were for this occurrence; reminders before the due time move with it.
-                d.copy(tasks = d.tasks.map { if (it.id == id) it.copy(due = next, reminders = it.reminders.filter { r -> r.at == null }) else it })
+                d.copy(tasks = d.tasks.map { if (it.id == id) it.copy(due = next, repeat = rule, reminders = it.reminders.filter { r -> r.at == null }) else it })
                     .log(ActivityKind.COMPLETED, listOf(t))
             } else {
                 val family = taskFamily(id).map { it.id }.toSet()
@@ -154,18 +178,24 @@ object Store {
                     .log(ActivityKind.COMPLETED, listOf(t))
             }
         }
+        Reminders.dismiss(app, id)
         return nextDate
     }
 
+    /** Brings a task back, with any finished tasks above it: an open sub-task of a finished task shows in no list. */
     fun uncompleteTask(id: String) = update { d ->
-        val t = d.task(id) ?: return@update d
-        d.copy(tasks = d.tasks.map { if (it.id == id) it.copy(done = false, doneAt = 0L) else it }).log(ActivityKind.UNCOMPLETED, listOf(t))
+        val reopened = generateSequence(d.task(id)) { d.task(it.parentId) }.take(100).filter { it.done }.toList()
+        val ids = reopened.map { it.id }.toSet()
+        d.copy(tasks = d.tasks.map { if (it.id in ids) it.copy(done = false, doneAt = 0L) else it }).log(ActivityKind.UNCOMPLETED, reopened)
     }
 
     /** Deletes a task with its sub-tasks. */
-    fun deleteTask(id: String) = update { d ->
-        val family = taskFamily(id).map { it.id }.toSet()
-        d.copy(tasks = d.tasks.filter { it.id !in family }).log(ActivityKind.DELETED, listOfNotNull(d.task(id)))
+    fun deleteTask(id: String) {
+        update { d ->
+            val family = taskFamily(id).map { it.id }.toSet()
+            d.copy(tasks = d.tasks.filter { it.id !in family }).log(ActivityKind.DELETED, listOfNotNull(d.task(id)))
+        }
+        Reminders.dismiss(app, id)
     }
 
     /** Moves a task (and its sub-tasks) to a project and section, at the end of the list there. */

@@ -40,6 +40,8 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.compositionLocalOf
@@ -64,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.akrishna87.doable.Store
 import io.github.akrishna87.doable.model.Data
 import io.github.akrishna87.doable.model.Dates
 import io.github.akrishna87.doable.model.DueTone
@@ -217,14 +221,18 @@ private fun Meta(icon: ImageVector, text: String, color: Color) {
 fun SwipeTask(task: Task, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val actions = LocalActions.current
     val extra = LocalExtra.current
-    val settings = io.github.akrishna87.doable.Store.data.value.settings
-    val right = settings.swipeRight
-    val left = settings.swipeLeft
+    val data by Store.data.collectAsStateWithLifecycle()
+    val right = data.settings.swipeRight
+    val left = data.settings.swipeLeft
+    // The swipe state keeps the first callback it's given, so that has to look up the latest values.
+    val onSwipe by rememberUpdatedState { action: SwipeAction -> actions.swipe(task, action) }
+    val onRight by rememberUpdatedState(right)
+    val onLeft by rememberUpdatedState(left)
     val state = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> actions.swipe(task, right)
-                SwipeToDismissBoxValue.EndToStart -> actions.swipe(task, left)
+                SwipeToDismissBoxValue.StartToEnd -> onSwipe(onRight)
+                SwipeToDismissBoxValue.EndToStart -> onSwipe(onLeft)
                 SwipeToDismissBoxValue.Settled -> {}
             }
             // Snap back: the list itself drops the task (or keeps a repeating one with its new date).
@@ -254,11 +262,6 @@ fun SwipeTask(task: Task, modifier: Modifier = Modifier, content: @Composable ()
         },
     ) { content() }
 }
-
-/** A label's own colour, or [fallback] for one without. */
-@Composable
-fun labelColor(data: Data, name: String, fallback: Color): Color =
-    data.labelInfo.firstOrNull { it.name.equals(name, true) }?.let { Color(it.color) } ?: fallback
 
 /** A big screen title, a small line above it, and round action buttons on the right. */
 @Composable

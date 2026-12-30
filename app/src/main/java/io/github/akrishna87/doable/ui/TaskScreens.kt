@@ -138,8 +138,9 @@ fun TodayScreen(data: Data, padding: PaddingValues) {
             }
             item(key = "today-header") { SectionHeader(Dates.dayHeading(today, today)) }
         }
-        for ((heading, list) in Dates.grouped(due, options.copy(group = if (options.group == GroupBy.DATE) GroupBy.NONE else options.group), data, today)) {
-            if (heading.isNotEmpty()) item(key = "g-$heading") { SectionHeader(heading) }
+        for ((i, group) in Dates.grouped(due, options.copy(group = if (options.group == GroupBy.DATE) GroupBy.NONE else options.group), data, today).withIndex()) {
+            val (heading, list) = group
+            if (heading.isNotEmpty()) item(key = "g-$i") { SectionHeader(heading) }
             cardItems(list, key = { "$heading|${it.id}" }) { t, seg ->
                 SwipeTask(t, Modifier.animateItem().then(seg)) { TaskRow(t, data, showDue = t.time != null, timeOnly = true) { nav.push(Page.TaskPage(t.id)) } }
             }
@@ -496,7 +497,7 @@ fun ProjectPage(id: String, data: Data) {
     val actions = LocalActions.current
     val project = if (id == INBOX_ID) Project.Inbox.copy(options = data.settings.inboxOptions, view = data.settings.inboxView) else data.projects.firstOrNull { it.id == id }
     if (project == null) {
-        LaunchedEffect(Unit) { nav.pop() }
+        LaunchedEffect(Unit) { nav.close(Page.ProjectPage(id)) }
         return
     }
     var menu by remember { mutableStateOf(false) }
@@ -544,6 +545,9 @@ fun ProjectPage(id: String, data: Data) {
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (id != INBOX_ID) DropdownMenuItem(text = { Text("Edit project") }, onClick = { menu = false; editing = true })
                                 DropdownMenuItem(text = { Text("Add section") }, onClick = { menu = false; addingSection = true })
+                                for (s in data.sections.filter { it.projectId == id && it.archived }) {
+                                    DropdownMenuItem(text = { Text("Unarchive section “${s.name}”") }, onClick = { menu = false; Store.saveSection(s.copy(archived = false)) })
+                                }
                                 if (id != INBOX_ID) DropdownMenuItem(text = { Text("Add sub-project") }, onClick = { menu = false; addingSub = true })
                                 if (project.view == ProjectView.LIST) {
                                     DropdownMenuItem(text = { Text("Reorder tasks") }, onClick = {
@@ -617,8 +621,9 @@ fun ProjectPage(id: String, data: Data) {
                         }
                     }
                 } else {
-                    for ((heading, list) in Dates.grouped(Dates.sorted(topLevel, options), options, data, LocalDate.now())) {
-                        if (heading.isNotEmpty()) item(key = "g-$heading") { SectionHeader(heading) }
+                    for ((i, group) in Dates.grouped(Dates.sorted(topLevel, options), options, data, LocalDate.now()).withIndex()) {
+                        val (heading, list) = group
+                        if (heading.isNotEmpty()) item(key = "g-$i") { SectionHeader(heading) }
                         taskTree(list, open, data, false, heading)
                     }
                 }
@@ -882,7 +887,7 @@ fun FilterPage(id: String, data: Data) {
     val today = LocalClock.current.today
     val f = data.filter(id)
     if (f == null) {
-        LaunchedEffect(Unit) { nav.pop() }
+        LaunchedEffect(Unit) { nav.close(Page.FilterPage(id)) }
         return
     }
     var menu by remember { mutableStateOf(false) }
@@ -926,8 +931,9 @@ fun FilterPage(id: String, data: Data) {
                 for ((gi, g) in groups.withIndex()) {
                     val (query, tasks) = g
                     if (many) item(key = "q-$gi") { SectionHeader("$query · ${tasks.size}") }
-                    for ((heading, list) in Dates.grouped(Dates.sorted(tasks, f.options), f.options, data, today)) {
-                        if (heading.isNotEmpty()) item(key = "g-$gi-$heading") { SectionHeader(heading) }
+                    for ((i, group) in Dates.grouped(Dates.sorted(tasks, f.options), f.options, data, today).withIndex()) {
+                        val (heading, list) = group
+                        if (heading.isNotEmpty()) item(key = "g-$gi-$i") { SectionHeader(heading) }
                         cardItems(list, key = { "t-$gi-$heading-${it.id}" }) { t, seg -> SwipeTask(t, seg) { TaskRow(t, data) { nav.push(Page.TaskPage(t.id)) } } }
                     }
                     if (tasks.isEmpty() && !many) item { EmptyState(Icons.Rounded.TaskAlt, "Nothing matches", "No open tasks match “${f.query}”.") }
@@ -981,8 +987,9 @@ private fun TaskListPage(
             contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 88.dp),
         ) {
             if (open.isEmpty()) item(key = "empty") { EmptyState(Icons.Rounded.TaskAlt, emptyTitle, emptyMessage) }
-            for ((heading, list) in Dates.grouped(Dates.sorted(open, options), options, data, today)) {
-                if (heading.isNotEmpty()) item(key = "g-$heading") { SectionHeader(heading) }
+            for ((i, group) in Dates.grouped(Dates.sorted(open, options), options, data, today).withIndex()) {
+                val (heading, list) = group
+                if (heading.isNotEmpty()) item(key = "g-$i") { SectionHeader(heading) }
                 cardItems(list, key = { "$heading|${it.id}" }) { t, seg ->
                     SwipeTask(t, Modifier.animateItem().then(seg)) { TaskRow(t, data) { nav.push(Page.TaskPage(t.id)) } }
                 }

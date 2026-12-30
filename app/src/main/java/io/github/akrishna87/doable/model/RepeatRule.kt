@@ -41,6 +41,13 @@ data class RepeatRule(
         return if (until != null && d.isAfter(until)) null else d
     }
 
+    /**
+     * A plain "every month" from the 29th, 30th or 31st, with that day written into the rule.
+     * Otherwise a short month would move it for good: 31 Jan, 28 Feb, then 28 Mar.
+     */
+    fun pinnedTo(due: LocalDate): RepeatRule =
+        if (freq == Freq.MONTHLY && nth == null && monthDay == null && !fromCompletion && due.dayOfMonth > 28) copy(monthDay = due.dayOfMonth) else this
+
     /** The first date on or after [from] that fits the rule, for a new task with a repeat but no date. */
     fun firstOnOrAfter(from: LocalDate): LocalDate = when {
         freq == Freq.WEEKLY && weekdays.isNotEmpty() -> (0L..6L).map { from.plusDays(it) }.first { it.dayOfWeek in weekdays }

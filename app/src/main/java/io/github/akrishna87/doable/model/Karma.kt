@@ -1,6 +1,5 @@
 package io.github.akrishna87.doable.model
 
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -39,18 +38,19 @@ object Karma {
     fun completionsByDay(data: Data, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, Int> {
         fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
         val counts = HashMap<LocalDate, Int>()
-        val logged = HashSet<String>()
+        // The day each task was last completed, so that bringing it back takes it off that day.
+        val lastDone = HashMap<String, LocalDate>()
         for (a in data.activity) {
             when (a.kind) {
                 ActivityKind.COMPLETED -> {
                     counts.merge(day(a.at), 1, Int::plus)
-                    logged += a.taskId
+                    lastDone[a.taskId] = day(a.at)
                 }
-                ActivityKind.UNCOMPLETED -> counts.merge(day(a.at), -1, Int::plus)
+                ActivityKind.UNCOMPLETED -> lastDone.remove(a.taskId)?.let { counts.merge(it, -1, Int::plus) }
                 else -> {}
             }
         }
-        for (t in data.tasks) if (t.done && t.doneAt > 0 && t.id !in logged) counts.merge(day(t.doneAt), 1, Int::plus)
+        for (t in data.tasks) if (t.done && t.doneAt > 0 && t.id !in lastDone) counts.merge(day(t.doneAt), 1, Int::plus)
         return counts.filterValues { it > 0 }
     }
 
@@ -114,9 +114,4 @@ object Karma {
         }
         return run to longest
     }
-
-    /** True on a day off (or on vacation): goals and streaks take the day off too. */
-    fun isOff(day: LocalDate, settings: Settings): Boolean = settings.vacation || day.dayOfWeek in settings.daysOff
-
-    val weekdaysInOrder: List<DayOfWeek> = DayOfWeek.entries
 }

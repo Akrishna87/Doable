@@ -22,7 +22,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Store.init(this)
-        handle(intent)
+        // Only a fresh start: when Android rebuilds the screen, or it's reopened from Recents, the old intent comes back.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
         setContent { DoableApp() }
     }
 
@@ -31,8 +32,7 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    private fun handle(intent: Intent?) {
-        if (intent == null) return
+    private fun handle(intent: Intent) {
         when {
             intent.action == Intent.ACTION_SEND -> {
                 // Text or a link shared from another app becomes a task, with the subject (a page's title) first.

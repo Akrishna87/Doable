@@ -13,6 +13,8 @@ import android.view.View
 import android.widget.RemoteViews
 import io.github.akrishna87.doable.MainActivity
 import io.github.akrishna87.doable.R
+import io.github.akrishna87.doable.ReminderReceiver
+import io.github.akrishna87.doable.Reminders
 import io.github.akrishna87.doable.Store
 import io.github.akrishna87.doable.model.Dates
 import io.github.akrishna87.doable.model.Priority
@@ -30,20 +32,13 @@ class TodayWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            ACTION_COMPLETE -> {
-                Store.init(context)
-                // Store.update refreshes every widget.
-                intent.getStringExtra(EXTRA_TASK)?.let { Store.completeTask(it) }
-            }
             ACTION_MIDNIGHT -> refresh(context)
             else -> super.onReceive(context, intent)
         }
     }
 
     companion object {
-        private const val ACTION_COMPLETE = "io.github.akrishna87.doable.WIDGET_COMPLETE"
         private const val ACTION_MIDNIGHT = "io.github.akrishna87.doable.WIDGET_MIDNIGHT"
-        private const val EXTRA_TASK = "task"
         private const val ROWS = 6
 
         fun refresh(context: Context) {
@@ -112,12 +107,13 @@ class TodayWidget : AppWidgetProvider() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        /** Goes to [ReminderReceiver], which other apps can't reach (a widget's own receiver is open to them). */
         private fun complete(context: Context, id: String): PendingIntent = PendingIntent.getBroadcast(
             context, id.hashCode(),
-            Intent(context, TodayWidget::class.java)
-                .setAction(ACTION_COMPLETE)
+            Intent(context, ReminderReceiver::class.java)
+                .setAction(Reminders.ACTION_COMPLETE)
                 .setData(Uri.parse("doable://widget-complete/$id"))
-                .putExtra(EXTRA_TASK, id),
+                .putExtra(Reminders.EXTRA_TASK, id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
