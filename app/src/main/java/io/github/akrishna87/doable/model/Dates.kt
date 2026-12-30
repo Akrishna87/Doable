@@ -111,13 +111,6 @@ object Dates {
     fun completedOn(tasks: List<Task>, day: LocalDate, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Task> =
         tasks.filter { it.done && it.doneAt > 0 && java.time.Instant.ofEpochMilli(it.doneAt).atZone(zone).toLocalDate() == day }
 
-    /** A project's (or the Inbox's) open top-level tasks. */
-    fun inProject(tasks: List<Task>, projectId: String): List<Task> =
-        tasks.filter { !it.done && it.parentId == null && it.projectId == projectId }.sortedWith(taskOrder)
-
-    fun withLabel(tasks: List<Task>, label: String): List<Task> =
-        tasks.filter { !it.done && it.labels.any { l -> l.equals(label, true) } }.sortedWith(taskOrder)
-
     /** When each of a task's reminders goes off, by reminder id; none for a finished task. */
     fun reminderTimes(task: Task): List<Pair<String, LocalDateTime>> =
         if (task.done) emptyList() else task.reminders.mapNotNull { r -> r.time(task)?.let { r.id to it } }

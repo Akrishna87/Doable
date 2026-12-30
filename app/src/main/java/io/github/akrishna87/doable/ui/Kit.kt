@@ -137,9 +137,6 @@ val KitShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-/** A colour blended toward another: `soft(accent, card, 0.88)` is a light tint of the accent. */
-fun blend(a: Color, b: Color, t: Float): Color = lerp(a, b, t)
-
 /** A soft drop shadow for cards and floating things. */
 @Composable
 fun Modifier.softShadow(shape: Shape, elevation: Dp = 6.dp): Modifier {
@@ -322,32 +319,6 @@ fun ProgressRing(progress: Float, size: Dp, stroke: Dp, color: Color, track: Col
             if (progress > 0f) drawArc(color, -90f, 360f * progress.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize, style = Stroke(w, cap = StrokeCap.Round))
         }
         content()
-    }
-}
-
-/** A row of choices in a grey capsule, the chosen one raised in white. */
-@Composable
-fun SegmentedControl(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    val k = LocalKit.current
-    Row(
-        modifier.height(40.dp).clip(CircleShape).background(k.chip).padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEachIndexed { i, label ->
-            val on = i == selected
-            val pill = RoundedCornerShape(16.dp)
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(32.dp)
-                    .then(if (on) Modifier.softShadow(pill, 2.dp) else Modifier)
-                    .clip(pill)
-                    .background(if (on) (if (k.dark) Color(0xFF34353F) else Color.White) else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelect(i) }
-                    .semantics { contentDescription = label; this.selected = on },
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) k.text else k.sub, maxLines = 1) }
-        }
     }
 }
 

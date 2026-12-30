@@ -222,22 +222,6 @@ fun PriorityMenu(expanded: Boolean, current: Int, onDismiss: () -> Unit, onPick:
     }
 }
 
-/** Projects as a tree (sub-projects indented). */
-@Composable
-fun ProjectMenu(expanded: Boolean, data: Data, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        val rows = listOf(Project.Inbox to 0) + data.projectTree()
-        for ((p, depth) in rows) {
-            DropdownMenuItem(
-                text = { Text(p.name, Modifier.padding(start = (depth * 16).dp)) },
-                onClick = { onPick(p.id); onDismiss() },
-                leadingIcon = { ColorDot(p.color) },
-                trailingIcon = { if (p.id == current) Icon(Icons.Rounded.Check, null) },
-            )
-        }
-    }
-}
-
 /** Moving a task: every project, and the sections inside each. */
 @Composable
 fun MoveDialog(task: Task, data: Data, onDismiss: () -> Unit, onPick: (projectId: String, sectionId: String?) -> Unit) {
