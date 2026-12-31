@@ -121,19 +121,42 @@ fun QuickAddPanel(defaults: QuickAddDefaults, data: Data, onClose: () -> Unit) {
     var repeatMenu by remember { mutableStateOf(false) }
     var labelsDialog by remember { mutableStateOf(false) }
 
-    val parsed = remember(text.text, data.projects, data.sections, today, data.settings.smartDates) {
+    fun parse() =
         if (data.settings.smartDates) QuickAdd.parse(text.text, today, LocalTime.now(), data.projects, Dates.weekStart(data.settings), data.sections)
         else ParsedTask(text.text.trim())
-    }
+
     // What the text says wins over the chips.
-    val effDue = parsed.due ?: due
-    val effTime = if (effDue == null) null else parsed.time ?: time
-    val effPriority = parsed.priority ?: priority
-    val effProject = parsed.projectId ?: projectId
-    val effLabels = (labels + parsed.labels).distinctBy { it.lowercase() }
-    val effRepeat = if (effDue == null) null else parsed.repeat ?: repeat
-    val effSection = parsed.sectionId ?: sectionId?.takeIf { s -> data.section(s)?.projectId == effProject }
-    val effDeadline = parsed.deadline ?: deadline
+    fun draft(parsed: ParsedTask): Task {
+        val taskDue = parsed.due ?: due
+        val taskTime = if (taskDue == null) null else parsed.time ?: time
+        val project = parsed.projectId ?: projectId
+        return Task(
+            title = parsed.title,
+            description = description.text.trim(),
+            projectId = project,
+            labels = (labels + parsed.labels).distinctBy { it.lowercase() },
+            priority = parsed.priority ?: priority,
+            due = taskDue,
+            time = taskTime,
+            repeat = if (taskDue == null) null else parsed.repeat ?: repeat,
+            parentId = defaults.parentId,
+            sectionId = parsed.sectionId ?: sectionId?.takeIf { s -> data.section(s)?.projectId == project },
+            deadline = parsed.deadline ?: deadline,
+            duration = if (taskTime != null) parsed.duration else null,
+            reminders = parsed.reminders,
+        )
+    }
+
+    val parsed = remember(text.text, data.projects, data.sections, today, data.settings.smartDates) { parse() }
+    val shown = draft(parsed)
+    val effDue = shown.due
+    val effTime = shown.time
+    val effPriority = shown.priority
+    val effProject = shown.projectId
+    val effLabels = shown.labels
+    val effRepeat = shown.repeat
+    val effSection = shown.sectionId
+    val effDeadline = shown.deadline
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -146,23 +169,9 @@ fun QuickAddPanel(defaults: QuickAddDefaults, data: Data, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
 
     fun add() {
-        val title = parsed.title
-        if (title.isBlank()) return
-        val t = Task(
-            title = title,
-            description = description.text.trim(),
-            projectId = effProject,
-            labels = effLabels,
-            priority = effPriority,
-            due = effDue,
-            time = effTime,
-            repeat = effRepeat,
-            parentId = defaults.parentId,
-            sectionId = effSection,
-            deadline = effDeadline,
-            duration = if (effTime != null) parsed.duration else null,
-            reminders = parsed.reminders,
-        )
+        // Read again: Enter can arrive before the last letters typed have been drawn.
+        val t = draft(parse())
+        if (t.title.isBlank()) return
         Store.saveTask(t)
         if (t.time != null || t.reminders.isNotEmpty()) ask()
         added = t.title
