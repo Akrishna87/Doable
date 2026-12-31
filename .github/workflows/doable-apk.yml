@@ -29,7 +29,6 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew --no-daemon --stacktrace testReleaseUnitTest assembleRelease
       - name: Sign the APK
-        env:
         run: |
           built=app/build/outputs/apk/release/app-release.apk
           export RELEASE_KEY_PASSWORD=$(openssl rand -hex 16)
