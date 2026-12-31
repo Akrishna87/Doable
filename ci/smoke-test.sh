@@ -2,8 +2,9 @@
 # Runs inside the Android emulator job: adds tasks with Quick Add (dates, priorities, labels and a
 # custom repeat), completes one, adds a sub-task, makes a project with a section and looks at it as a
 # board, opens a saved filter and the productivity page, searches, and switches to the dark theme.
-# With a previous APK it first checks that this one installs over it.
-# Usage: smoke-test.sh <apk> <output dir> [previous apk]
+# With a previous APK it first checks that this one installs over it. With one signed with only the
+# old public key, it checks that it can no longer replace this one.
+# Usage: smoke-test.sh <apk> <output dir> [previous apk] [old key apk]
 set -euo pipefail
 
 APK="$1"
@@ -72,6 +73,11 @@ if [ -f "${3:-}" ]; then
   echo "PASS: installs over the last release"
 else
   adb install -r "$APK"
+fi
+if [ -f "${4:-}" ]; then
+  said=$(adb install -r "$4" 2>&1) && fail "an APK signed with the old public key still installs over this one"
+  grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE <<< "$said" || fail "the old-key APK was refused for another reason: $said"
+  echo "PASS: refuses an update signed with the old public key"
 fi
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true

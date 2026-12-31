@@ -28,12 +28,20 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew --no-daemon --stacktrace testReleaseUnitTest assembleRelease
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk Doable.apk
+      - name: Sign the APK
+        env:
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          built=app/build/outputs/apk/release/app-release.apk
+          bash ci/sign.sh "$built" Doable.apk
+          # Signed with only the old public key: the emulator test checks that phones refuse it.
+          if [ -e signing/release.p12 ]; then cp "$built" old-key.apk; fi
       - uses: actions/upload-artifact@v4
         with:
           name: Doable-apk
-          path: Doable.apk
+          path: |
+            Doable.apk
+            old-key.apk
 
   smoke-test:
     needs: build
@@ -62,7 +70,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
-          script: bash ci/smoke-test.sh apk/Doable.apk smoke-out previous/Doable.apk
+          script: bash ci/smoke-test.sh apk/Doable.apk smoke-out previous/Doable.apk apk/old-key.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
